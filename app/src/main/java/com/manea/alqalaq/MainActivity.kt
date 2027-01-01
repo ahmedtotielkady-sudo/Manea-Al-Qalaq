@@ -98,8 +98,17 @@ class MainActivity : ComponentActivity() {
                     val currentLat = current.getString("last_lat", null)
                     val currentLon = current.getString("last_lon", null)
                     if (currentLat != null && currentLon != null) {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$currentLat,$currentLon?q=$currentLat,$currentLon(آخر موقع محفوظ)")))
-                    } else saveEmergency("لا يوجد موقع محفوظ لعرضه على الخريطة")
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$currentLat,$currentLon?q=$currentLat,$currentLon(آخر موقع محفوظ)")))
+                            true
+                        } catch (_: Exception) {
+                            saveEmergency("تعذر فتح تطبيق الخرائط على الهاتف")
+                            false
+                        }
+                    } else {
+                        saveEmergency("لا يوجد موقع محفوظ لعرضه على الخريطة")
+                        false
+                    }
                 },
                 onEnableProtection = { requestAndStartLocation() },
                 onStopProtection = { stopLocationService() },
@@ -206,7 +215,7 @@ private fun ManeaApp(
     initialEvent: String,
     initialHistory: String,
     onRefresh: () -> Triple<String, String, String>,
-    onOpenMap: () -> Unit,
+    onOpenMap: () -> Boolean,
     onEnableProtection: () -> Unit,
     onStopProtection: () -> Unit,
     onSos: () -> Unit,
@@ -237,7 +246,7 @@ private fun ManeaApp(
                     Text(liveLocation, color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { val refreshed = onRefresh(); liveLocation = refreshed.first; lastEvent = refreshed.second; locationHistory = refreshed.third }, modifier = Modifier.weight(1f)) { Text("تحديث الحالة") }
-                        OutlinedButton(onClick = onOpenMap, modifier = Modifier.weight(1f)) { Text("عرض آخر موقع") }
+                        OutlinedButton(onClick = { if (!onOpenMap()) lastEvent = "تعذر فتح الخريطة أو لا يوجد موقع محفوظ" }, modifier = Modifier.weight(1f)) { Text("عرض آخر موقع") }
                     }
                     Text("آخر نشاط: $lastEvent", color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
                     Text("آخر نقاط المسار المحفوظ", color = Cyan, modifier = Modifier.padding(top = 12.dp))
@@ -267,7 +276,11 @@ private fun ManeaApp(
                         color = Color.LightGray, modifier = Modifier.padding(vertical = 10.dp)
                     )
                     Button(
-                        onClick = onSos, colors = ButtonDefaults.buttonColors(containerColor = Danger),
+                        onClick = {
+                            onSos()
+                            lastEvent = "تم تسجيل استغاثة SOS محلياً على الهاتف"
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Danger),
                         modifier = Modifier.fillMaxWidth().height(54.dp)
                     ) {
                         Icon(Icons.Default.Warning, null); Spacer(Modifier.width(8.dp)); Text("SOS – اطلب المساعدة", fontSize = 17.sp)
@@ -286,7 +299,17 @@ private fun ManeaApp(
                         "اختبار صوتي عند الضغط فقط، أثناء فتح التطبيق. ليس استماعاً دائماً ولا يعمل تلقائياً في الخلفية.",
                         color = Color.LightGray, modifier = Modifier.padding(top = 8.dp)
                     )
-                    OutlinedButton(onClick = { onPhrase(phrase) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            if (phrase.isBlank()) {
+                                lastEvent = "اكتب عبارة الاستغاثة أولاً"
+                            } else {
+                                onPhrase(phrase.trim())
+                                lastEvent = "بدأ اختبار العبارة الصوتية؛ قل العبارة بعد فتح نافذة الاستماع"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                    ) {
                         Icon(Icons.Default.Mic, null); Spacer(Modifier.width(8.dp)); Text("استمع لاختبار عبارة الاستغاثة")
                     }
                 }
@@ -300,6 +323,13 @@ private fun ManeaApp(
                         label = { Text("أسماء وأرقام موثوقة (محلياً)") }, modifier = Modifier.fillMaxWidth()
                     )
                     Text("يتم حفظ البيانات على الهاتف فقط.", color = Color.LightGray, modifier = Modifier.padding(top = 6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onSaveSettings(phrase, contacts)
+                            lastEvent = "تم حفظ عبارة الاستغاثة وجهات الاتصال على الهاتف"
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    ) { Text("حفظ الإعدادات") }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
