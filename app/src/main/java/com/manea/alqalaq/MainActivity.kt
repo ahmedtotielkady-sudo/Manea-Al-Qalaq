@@ -3,6 +3,7 @@ package com.manea.alqalaq
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.util.Locale
 
 private val Navy = Color(0xFF0B1220)
 private val Panel = Color(0xFF172338)
@@ -32,6 +34,8 @@ private val Cyan = Color(0xFF35C6D8)
 private val Danger = Color(0xFFE34855)
 
 class MainActivity : ComponentActivity() {
+    private var pendingPhrase by mutableStateOf("الحقوني حد ينجدني")
+
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val locationGranted =
             result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
@@ -40,13 +44,49 @@ class MainActivity : ComponentActivity() {
         else saveEmergency("لم يتم تفعيل الحماية: لم تُمنح صلاحية الموقع")
     }
 
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchSpeechRecognition()
+        else saveEmergency("تعذر اختبار كلمة الاستغاثة: لم تُمنح صلاحية الميكروفون")
+    }
+
+    private val speechLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+            .orEmpty()
+        if (spoken.isBlank()) {
+            saveEmergency("لم يتم التعرف على كلام في اختبار الاستغاثة")
+            return@registerForActivityResult
+        }
+        val matched = spoken.contains(pendingPhrase, ignoreCase = true)
+        saveEmergency(
+            if (matched) "تم التعرف على عبارة الاستغاثة: $spoken"
+            else "نتيجة اختبار الصوت (لم تطابق العبارة): $spoken"
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("manea_local", MODE_PRIVATE)
+        pendingPhrase = prefs.getString("emergency_phrase", "الحقوني حد ينجدني") ?: "الحقوني حد ينجدني"
+        val contacts = prefs.getString("trusted_contacts", "") ?: ""
+        val lat = prefs.getString("last_lat", null)
+        val lon = prefs.getString("last_lon", null)
+        val locationSummary = if (lat != null && lon != null) "آخر موقع محفوظ: $lat, $lon" else "لم يتم حفظ موقع بعد"
         setContent {
             ManeaApp(
+                initialPhrase = pendingPhrase,
+                initialContacts = contacts,
+                locationSummary = locationSummary,
                 onEnableProtection = { requestAndStartLocation() },
+                onStopProtection = { stopLocationService() },
                 onSos = { saveEmergency("تم تفعيل استغاثة SOS يدوياً") },
-                onPhrase = { saveEmergency("تم تسجيل اختبار عبارة الاستغاثة") }
+                onPhrase = { phrase ->
+                    pendingPhrase = phrase
+                    saveSettings(phrase, contacts)
+                    requestSpeechRecognition()
+                },
+                onSaveSettings = { phrase, savedContacts -> saveSettings(phrase, savedContacts) }
             )
         }
     }
@@ -72,6 +112,40 @@ class MainActivity : ComponentActivity() {
         saveEmergency("بدأت خدمة تسجيل الموقع محلياً")
     }
 
+    private fun stopLocationService() {
+        startService(Intent(this, LocationTrackingService::class.java).setAction(LocationTrackingService.ACTION_STOP))
+        saveEmergency("تم إيقاف خدمة الحماية المحلية")
+    }
+
+    private fun requestSpeechRecognition() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            launchSpeechRecognition()
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun launchSpeechRecognition() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "قل عبارة الاستغاثة الآن")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            }
+            speechLauncher.launch(intent)
+        } catch (_: Exception) {
+            saveEmergency("خدمة التعرف على الصوت غير متاحة على هذا الهاتف")
+        }
+    }
+
+    private fun saveSettings(phrase: String, contacts: String) {
+        getSharedPreferences("manea_local", MODE_PRIVATE).edit()
+            .putString("emergency_phrase", phrase)
+            .putString("trusted_contacts", contacts)
+            .apply()
+    }
+
     private fun saveEmergency(message: String) {
         getSharedPreferences("manea_local", MODE_PRIVATE).edit()
             .putString("last_event", message)
@@ -81,9 +155,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ManeaApp(onEnableProtection: () -> Unit, onSos: () -> Unit, onPhrase: () -> Unit) {
-    var phrase by remember { mutableStateOf("الحقوني حد ينجدني") }
-    var contacts by remember { mutableStateOf("") }
+private fun ManeaApp(
+    initialPhrase: String,
+    initialContacts: String,
+    locationSummary: String,
+    onEnableProtection: () -> Unit,
+    onStopProtection: () -> Unit,
+    onSos: () -> Unit,
+    onPhrase: (String) -> Unit,
+    onSaveSettings: (String, String) -> Unit
+) {
+    var phrase by remember { mutableStateOf(initialPhrase) }
+    var contacts by remember { mutableStateOf(initialContacts) }
     var consent by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("الحماية غير مفعّلة") }
     MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Navy, surface = Panel)) {
@@ -100,16 +183,21 @@ private fun ManeaApp(onEnableProtection: () -> Unit, onSos: () -> Unit, onPhrase
                 Column(Modifier.padding(18.dp)) {
                     Text("حالة الحماية", color = Color.White, fontSize = 19.sp)
                     Text(status, color = Cyan, modifier = Modifier.padding(top = 8.dp))
+                    Text(locationSummary, color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
                     Text(
-                        "التتبع المحلي يعمل بعد منح صلاحية الموقع وبدء الخدمة. لا تُرسل بيانات لأي شخص في هذه النسخة.",
-                        color = Color.LightGray, modifier = Modifier.padding(top = 10.dp)
+                        "التتبع محلي على هذا الهاتف ولا يرسل موقعك لأي شخص في هذه النسخة.",
+                        color = Color.LightGray, modifier = Modifier.padding(top = 8.dp)
                     )
                     Button(
-                        onClick = { if (consent) { onEnableProtection(); status = "جارٍ طلب صلاحية الموقع" } },
+                        onClick = { if (consent) { onEnableProtection(); status = "جارٍ تفعيل خدمة الموقع" } },
                         enabled = consent, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
                     ) {
                         Icon(Icons.Default.LocationOn, null); Spacer(Modifier.width(8.dp)); Text("تفعيل الحماية المحلية")
                     }
+                    OutlinedButton(
+                        onClick = { onStopProtection(); status = "تم طلب إيقاف الحماية" },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                    ) { Text("إيقاف الحماية") }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -133,15 +221,15 @@ private fun ManeaApp(onEnableProtection: () -> Unit, onSos: () -> Unit, onPhrase
                 Column(Modifier.padding(18.dp)) {
                     Text("كلمة الاستغاثة الصوتية", color = Color.White, fontSize = 19.sp)
                     OutlinedTextField(
-                        value = phrase, onValueChange = { phrase = it },
+                        value = phrase, onValueChange = { phrase = it; onSaveSettings(it, contacts) },
                         label = { Text("عبارة الاستغاثة") }, modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        "إعداد العبارة متاح محلياً. كشف العبارة بالخلفية يحتاج تنفيذ واختبارات إضافية، ولا يعمل بشكل مضمون بعد إغلاق التطبيق.",
+                        "اختبار صوتي عند الضغط فقط، أثناء فتح التطبيق. ليس استماعاً دائماً ولا يعمل تلقائياً في الخلفية.",
                         color = Color.LightGray, modifier = Modifier.padding(top = 8.dp)
                     )
-                    OutlinedButton(onClick = onPhrase, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                        Icon(Icons.Default.Mic, null); Spacer(Modifier.width(8.dp)); Text("اختبار تسجيل استغاثة")
+                    OutlinedButton(onClick = { onPhrase(phrase) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                        Icon(Icons.Default.Mic, null); Spacer(Modifier.width(8.dp)); Text("استمع لاختبار عبارة الاستغاثة")
                     }
                 }
             }
@@ -150,10 +238,10 @@ private fun ManeaApp(onEnableProtection: () -> Unit, onSos: () -> Unit, onPhrase
                 Column(Modifier.padding(18.dp)) {
                     Text("جهات اتصال الطوارئ", color = Color.White, fontSize = 19.sp)
                     OutlinedTextField(
-                        value = contacts, onValueChange = { contacts = it },
+                        value = contacts, onValueChange = { contacts = it; onSaveSettings(phrase, it) },
                         label = { Text("أسماء وأرقام موثوقة (محلياً)") }, modifier = Modifier.fillMaxWidth()
                     )
-                    Text("لن يتم إرسالها خارج الهاتف في هذه المرحلة.", color = Color.LightGray, modifier = Modifier.padding(top = 6.dp))
+                    Text("يتم حفظ البيانات على الهاتف فقط.", color = Color.LightGray, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
