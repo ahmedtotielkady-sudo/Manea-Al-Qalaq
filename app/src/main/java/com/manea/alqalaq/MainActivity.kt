@@ -2,6 +2,7 @@ package com.manea.alqalaq
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import android.os.Bundle
@@ -78,6 +79,27 @@ class MainActivity : ComponentActivity() {
                 initialPhrase = pendingPhrase,
                 initialContacts = contacts,
                 locationSummary = locationSummary,
+                initialEvent = prefs.getString("last_event", "لا توجد بلاغات مسجلة") ?: "لا توجد بلاغات مسجلة",
+                onRefresh = {
+                    val current = getSharedPreferences("manea_local", MODE_PRIVATE)
+                    val currentLat = current.getString("last_lat", null)
+                    val currentLon = current.getString("last_lon", null)
+                    val currentTime = current.getLong("last_location_time", 0L)
+                    val summary = if (currentLat != null && currentLon != null) {
+                        val accuracy = current.getFloat("last_location_accuracy", -1f)
+                        val accuracyText = if (accuracy >= 0f) " • دقة تقريبية ${accuracy.toInt()}م" else ""
+                        "آخر موقع محفوظ: $currentLat, $currentLon$accuracyText • ${if (currentTime > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(currentTime)) else "وقت غير متاح"}"
+                    } else "لم يتم حفظ موقع بعد"
+                    Pair(summary, current.getString("last_event", "لا توجد بلاغات مسجلة") ?: "لا توجد بلاغات مسجلة")
+                },
+                onOpenMap = {
+                    val current = getSharedPreferences("manea_local", MODE_PRIVATE)
+                    val currentLat = current.getString("last_lat", null)
+                    val currentLon = current.getString("last_lon", null)
+                    if (currentLat != null && currentLon != null) {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$currentLat,$currentLon?q=$currentLat,$currentLon(آخر موقع محفوظ)")))
+                    } else saveEmergency("لا يوجد موقع محفوظ لعرضه على الخريطة")
+                },
                 onEnableProtection = { requestAndStartLocation() },
                 onStopProtection = { stopLocationService() },
                 onSos = { saveEmergency("تم تفعيل استغاثة SOS يدوياً") },
@@ -165,6 +187,9 @@ private fun ManeaApp(
     initialPhrase: String,
     initialContacts: String,
     locationSummary: String,
+    initialEvent: String,
+    onRefresh: () -> Pair<String, String>,
+    onOpenMap: () -> Unit,
     onEnableProtection: () -> Unit,
     onStopProtection: () -> Unit,
     onSos: () -> Unit,
@@ -175,6 +200,8 @@ private fun ManeaApp(
     var contacts by remember { mutableStateOf(initialContacts) }
     var consent by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("الحماية غير مفعّلة") }
+    var liveLocation by remember { mutableStateOf(locationSummary) }
+    var lastEvent by remember { mutableStateOf(initialEvent) }
     MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Navy, surface = Panel)) {
         Column(
             Modifier.fillMaxSize().background(Navy).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -189,7 +216,12 @@ private fun ManeaApp(
                 Column(Modifier.padding(18.dp)) {
                     Text("حالة الحماية", color = Color.White, fontSize = 19.sp)
                     Text(status, color = Cyan, modifier = Modifier.padding(top = 8.dp))
-                    Text(locationSummary, color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
+                    Text(liveLocation, color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { val refreshed = onRefresh(); liveLocation = refreshed.first; lastEvent = refreshed.second }, modifier = Modifier.weight(1f)) { Text("تحديث الحالة") }
+                        OutlinedButton(onClick = onOpenMap, modifier = Modifier.weight(1f)) { Text("عرض آخر موقع") }
+                    }
+                    Text("آخر نشاط: $lastEvent", color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
                     Text(
                         "التتبع محلي على هذا الهاتف ولا يرسل موقعك لأي شخص في هذه النسخة.",
                         color = Color.LightGray, modifier = Modifier.padding(top = 8.dp)
