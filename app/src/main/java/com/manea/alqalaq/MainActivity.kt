@@ -171,8 +171,7 @@ class MainActivity : ComponentActivity() {
                 for (index in points.length() - 1 downTo start) {
                     val point = points.getJSONObject(index)
                     val time = java.text.DateFormat.getTimeInstance().format(java.util.Date(point.optLong("time")))
-                    append("• $time — ${point.optDouble("lat")}, ${point.optDouble("lon")}
-")
+                    append("• $time — ${point.optDouble("lat")}, ${point.optDouble("lon")}\n")
                 }
             }.trim()
         } catch (_: Exception) { "تعذر قراءة سجل الحركة المحلي" }
