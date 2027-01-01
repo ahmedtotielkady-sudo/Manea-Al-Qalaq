@@ -204,7 +204,7 @@ private fun ManeaApp(
     initialContacts: String,
     locationSummary: String,
     initialEvent: String,
-    onRefresh: () -> Pair<String, String>,
+    onRefresh: () -> Triple<String, String, String>,
     onOpenMap: () -> Unit,
     onEnableProtection: () -> Unit,
     onStopProtection: () -> Unit,
