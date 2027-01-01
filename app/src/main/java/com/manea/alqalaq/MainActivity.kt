@@ -171,7 +171,8 @@ class MainActivity : ComponentActivity() {
                 for (index in points.length() - 1 downTo start) {
                     val point = points.getJSONObject(index)
                     val time = java.text.DateFormat.getTimeInstance().format(java.util.Date(point.optLong("time")))
-                    append("• $time — ${point.optDouble("lat")}, ${point.optDouble("lon")}\n")
+                    append("• $time — ${point.optDouble("lat")}, ${point.optDouble("lon")}
+")
                 }
             }.trim()
         } catch (_: Exception) { "تعذر قراءة سجل الحركة المحلي" }
@@ -204,6 +205,7 @@ private fun ManeaApp(
     initialContacts: String,
     locationSummary: String,
     initialEvent: String,
+    initialHistory: String,
     onRefresh: () -> Triple<String, String, String>,
     onOpenMap: () -> Unit,
     onEnableProtection: () -> Unit,
@@ -217,7 +219,8 @@ private fun ManeaApp(
     var consent by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("الحماية غير مفعّلة") }
     var liveLocation by remember { mutableStateOf(locationSummary) }
-    var lastEvent by remember { mutableStateOf(initialEvent) }\n    var locationHistory by remember { mutableStateOf(initialHistory) }
+    var lastEvent by remember { mutableStateOf(initialEvent) }
+    var locationHistory by remember { mutableStateOf(initialHistory) }
     MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Navy, surface = Panel)) {
         Column(
             Modifier.fillMaxSize().background(Navy).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -237,7 +240,9 @@ private fun ManeaApp(
                         OutlinedButton(onClick = { val refreshed = onRefresh(); liveLocation = refreshed.first; lastEvent = refreshed.second; locationHistory = refreshed.third }, modifier = Modifier.weight(1f)) { Text("تحديث الحالة") }
                         OutlinedButton(onClick = onOpenMap, modifier = Modifier.weight(1f)) { Text("عرض آخر موقع") }
                     }
-                    Text("آخر نشاط: $lastEvent", color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))\n                    Text("آخر نقاط المسار المحفوظ", color = Cyan, modifier = Modifier.padding(top = 12.dp))\n                    Text(locationHistory, color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text("آخر نشاط: $lastEvent", color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
+                    Text("آخر نقاط المسار المحفوظ", color = Cyan, modifier = Modifier.padding(top = 12.dp))
+                    Text(locationHistory, color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     Text(
                         "التتبع محلي على هذا الهاتف ولا يرسل موقعك لأي شخص في هذه النسخة.",
                         color = Color.LightGray, modifier = Modifier.padding(top = 8.dp)
