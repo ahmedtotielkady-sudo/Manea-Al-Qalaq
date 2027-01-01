@@ -87,6 +87,8 @@ class LocationTrackingService : Service(), LocationListener {
             put("lon", location.longitude)
             put("time", location.time)
             put("accuracy", location.accuracy.toDouble())
+            put("speed_mps", if (location.hasSpeed()) location.speed.toDouble() else JSONObject.NULL)
+            put("bearing", if (location.hasBearing()) location.bearing.toDouble() else JSONObject.NULL)
         }
         val oldHistory = try {
             JSONArray(prefs.getString("location_history", "[]") ?: "[]")
@@ -102,6 +104,9 @@ class LocationTrackingService : Service(), LocationListener {
             .putString("last_lat", location.latitude.toString())
             .putString("last_lon", location.longitude.toString())
             .putLong("last_location_time", location.time)
+            .putFloat("last_location_accuracy", location.accuracy)
+            .putFloat("last_location_speed_mps", if (location.hasSpeed()) location.speed else -1f)
+            .putFloat("last_location_bearing", if (location.hasBearing()) location.bearing else -1f)
             .putString("location_history", updated.toString())
             .apply()
     }
