@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
                 onSos = { saveEmergency("تم تفعيل استغاثة SOS يدوياً") },
                 onPhrase = { phrase ->
                     pendingPhrase = phrase
-                    saveSettings(phrase, contacts)
+                    savePhrase(phrase)
                     requestSpeechRecognition()
                 },
                 onSaveSettings = { phrase, savedContacts -> saveSettings(phrase, savedContacts) }
@@ -137,6 +137,12 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             saveEmergency("خدمة التعرف على الصوت غير متاحة على هذا الهاتف")
         }
+    }
+
+    private fun savePhrase(phrase: String) {
+        getSharedPreferences("manea_local", MODE_PRIVATE).edit()
+            .putString("emergency_phrase", phrase)
+            .apply()
     }
 
     private fun saveSettings(phrase: String, contacts: String) {
